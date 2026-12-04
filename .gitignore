@@ -1,0 +1,13 @@
+.env
+.env.*
+!.env.example
+.mail-encryption.env
+.mail-encryption.env.*
+.DS_Store
+backend/data/
+backend/ksa.db
+backend/backend
+backend/api
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/

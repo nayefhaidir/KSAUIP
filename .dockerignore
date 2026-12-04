@@ -1,0 +1,13 @@
+.git
+.gitignore
+.env
+.env.*
+!.env.example
+**/node_modules
+**/dist
+**/.vite
+backend/data
+backend/ksa.db
+backend/backend
+backend/api
+.DS_Store

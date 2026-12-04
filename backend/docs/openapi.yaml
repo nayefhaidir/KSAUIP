@@ -1,0 +1,279 @@
+openapi: 3.1.0
+info:
+  title: Monitoring SDM KSA API
+  version: 1.0.0
+  description: REST API aplikasi monitoring SDM KSA
+servers:
+  - url: /api/v1
+security:
+  - bearerAuth: []
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    Employee:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        nip: { type: string, description: NIP dipertahankan sebagai teks }
+        position: { type: string }
+        assessmentAttended: { type: boolean, description: Status ikut asesmen }
+        assessmentDate: { type: [string, "null"], format: date }
+        assessment: { type: string, enum: [I, II, III, ""], description: Hasil asesmen sekaligus rekomendasi }
+        performanceRatings:
+          type: array
+          description: Predikat kinerja semester 1 dan 2
+          items: { type: string, enum: [A, B, C, ""] }
+        certificationItems:
+          type: array
+          description: Daftar sertifikasi; jumlah sertifikasi dihitung dari jumlah item
+          items: { type: string }
+        certCount: { type: integer, description: Jumlah sertifikasi yang dihitung dari daftar }
+        classification: { type: string, enum: [I, II, III, ""] }
+        final: { type: [number, "null"] }
+        indicators:
+          type: object
+          description: Indikator T–AA; nilai kinerja X dapat mencapai 150
+          additionalProperties: { type: [number, "null"] }
+    Error:
+      type: object
+      properties:
+        error: { type: string }
+paths:
+  /auth/login:
+    post:
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username: { type: string }
+                password: { type: string, format: password }
+      responses:
+        '200': { description: Token dan user }
+        '401': { description: Kredensial salah }
+  /dashboard/overview:
+    get:
+      responses:
+        '200': { description: Ringkasan deskriptif, denominator, statistik indikator, cakupan, hasil asesmen tercatat, pembaruan terakhir, serta statistik deskriptif }
+  /dashboard/assessment-results:
+    get:
+      responses:
+        '200': { description: Distribusi hasil asesmen tercatat dan jumlah yang belum tersedia }
+  /data-quality/summary:
+    get:
+      responses:
+        '200': { description: Kelengkapan indikator, nilai di luar batas, denominator, konsistensi rumus, keunikan, temuan, dan kebaruan data }
+  /assessment-periods:
+    get:
+      summary: Daftar periode KSA semesteran dan ringkasan nilainya
+      responses:
+        '200': { description: Rerata K/S/A dan indikator, kelengkapan, kategori, serta versi kriteria per periode }
+  /assessment-periods/{id}:
+    get:
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      responses:
+        '200': { description: Snapshot pegawai, nilai, hasil asesmen, predikat kinerja, dan indikator untuk satu periode }
+        '404': { description: Periode tidak ditemukan }
+  /auth/me:
+    get:
+      responses:
+        '200': { description: Profil pengguna aktif }
+    patch:
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username]
+              properties:
+                username: { type: string, minLength: 3, maxLength: 100 }
+                currentPassword: { type: string, format: password }
+                newPassword: { type: string, minLength: 12, maxLength: 128 }
+      responses:
+        '200': { description: Profil akun diperbarui }
+        '403': { description: Kata sandi saat ini tidak sesuai }
+  /employees:
+    get:
+      parameters:
+        - { in: query, name: q, schema: { type: string } }
+        - { in: query, name: position, schema: { type: string }, description: Exact jabatan; bukan unit organisasi }
+        - { in: query, name: classification, schema: { type: string } }
+        - { in: query, name: page, schema: { type: integer, minimum: 1 } }
+        - { in: query, name: limit, schema: { type: integer, minimum: 1, maximum: 200 } }
+      responses:
+        '200': { description: Paginated employees }
+    post:
+      responses:
+        '201': { description: Employee created }
+  /employees/positions:
+    get:
+      responses:
+        '200': { description: Nilai jabatan unik untuk filter. Tidak merepresentasikan unit organisasi }
+  /employees/{id}:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: integer } }
+    get:
+      responses:
+        '200': { description: Employee detail }
+    put:
+      responses:
+        '200': { description: Employee updated and scoring recalculated }
+    delete:
+      responses:
+        '200': { description: Soft deleted }
+  /employees/{id}/scoring:
+    get:
+      responses:
+        '200': { description: Current calculation and scoring version history }
+  /employees/{id}/period-history:
+    get:
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      responses:
+        '200': { description: Riwayat snapshot KSA individu per tahun dan semester }
+        '404': { description: Employee tidak ditemukan }
+  /employees/bulk-delete:
+    post:
+      summary: Delete selected or all employees
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                ids: { type: array, items: { type: integer } }
+                all: { type: boolean }
+                confirmation: { type: string, description: Must equal HAPUS SEMUA PEGAWAI when all is true }
+      responses:
+        '200': { description: Number of deleted employees }
+        '403': { description: Administrator role required }
+  /scoring/criteria:
+    get:
+      responses:
+        '200': { description: Active and historical criteria }
+    post:
+      responses:
+        '201': { description: New criteria version created and results recalculated }
+  /data/backup:
+    get:
+      summary: Download a complete application database backup
+      description: Administrator only. Includes every application table and record in a versioned JSON archive.
+      responses:
+        '200':
+          description: Database backup JSON file
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [format, version, createdAt, driver, counts, tables]
+                properties:
+                  format: { type: string, const: ksa-database-backup }
+                  version: { type: integer, const: 1 }
+                  createdAt: { type: string, format: date-time }
+                  driver: { type: string, enum: [sqlite, postgres] }
+                  counts: { type: object, additionalProperties: { type: integer } }
+                  tables: { type: object, additionalProperties: { type: array, items: { type: object, additionalProperties: true } } }
+        '403': { description: Administrator role required }
+        '413': { description: Backup exceeds the 256 MB restore limit }
+  /data/restore:
+    post:
+      summary: Restore the application database from a complete backup
+      description: Administrator only. Validates archive structure and record counts before an atomic transaction replaces current table data.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [format, version, createdAt, driver, counts, tables]
+              properties:
+                format: { type: string, const: ksa-database-backup }
+                version: { type: integer, const: 1 }
+                createdAt: { type: string, format: date-time }
+                driver: { type: string, enum: [sqlite, postgres] }
+                counts: { type: object, additionalProperties: { type: integer } }
+                tables: { type: object, additionalProperties: { type: array, items: { type: object, additionalProperties: true } } }
+      responses:
+        '200': { description: Restored table row counts }
+        '400': { description: Invalid, incompatible, or structurally incomplete backup }
+        '403': { description: Administrator role required }
+        '413': { description: Request exceeds the 256 MB body limit }
+        '500': { description: Restore transaction failed and was rolled back }
+  /integrations/google/status:
+    get:
+      responses:
+        '200': { description: Most recent Google Sheets operation; sanitized status for viewers }
+    post:
+      responses:
+        '201': { description: Synchronization result recorded }
+  /integrations/google/employees:
+    get:
+      responses:
+        '200': { description: Database snapshot in the standard A–AE sheet format }
+  /integrations/google/pull:
+    post:
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [values]
+              properties:
+                spreadsheetId: { type: string }
+                range: { type: string }
+                values: { type: array, items: { type: array, items: {} } }
+      responses:
+        '200': { description: Upsert total and calculated score fields }
+        '400': { description: Header or row validation failed }
+  /raw-data/publish-batch:
+    post:
+      summary: Validate and publish eligible RAW drafts
+      description: Runs reconciliation once, publishes drafts that pass the same gates as individual publication, and returns IDs/reasons for drafts that remain held.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ids]
+              properties:
+                ids:
+                  type: array
+                  minItems: 1
+                  maxItems: 500
+                  items: { type: integer, minimum: 1 }
+      responses:
+        '200': { description: Publication counts and held draft reasons }
+        '400': { description: Invalid or oversized request }
+        '403': { description: Viewer role is not allowed to publish }
+  /import/upload:
+    post:
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary }
+                sheet: { type: string }
+      responses:
+        '201': { description: Workbook preview, headers, sheet names, and automatic mappings }
+  /validation/run:
+    post:
+      responses:
+        '200': { description: Reconciliation run summary }
